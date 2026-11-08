@@ -52,7 +52,7 @@ def clean_line_prefix(dirty_file, cleaned_file):
 				f.write( l + "\n")
 		print(f"Completed. Cleaned file : {cleaned_file}.")
 
-# clean_brackets('Friends_Transcript.txt', "foo.txt")
+clean_brackets('Friends_Transcript.txt', "foo.txt")
 
 clean_line_prefix("foo.txt", "cleaned.txt")
 print("----------------------------------------------")
