@@ -8,7 +8,6 @@ def clean_brackets(dirty_file, cleaned_file):
 	line_count = 1
 
 	with open(dirty_file, "r") as f:
-		line_no = 0
 		for l in f:
 			current_line = l.strip()
 			# runs this for every pattern
@@ -29,6 +28,32 @@ def clean_brackets(dirty_file, cleaned_file):
 		print(f"Completed. Cleaned file : {cleaned_file}.\n# of lines : {line_count}")
 			
 
-clean_brackets('Friends_Transcript.txt', "foo.txt")
+def clean_line_prefix(dirty_file, cleaned_file):
+	cleaned_lines = []
+
+	line_count = 1
+
+	with open(dirty_file, "r") as f:
+		for l in f:
+			current_line = l.strip()
+
+			# checks for lines with `:` 
+			match = re.match( r'^\w+:', current_line)
+			if match:
+				# if found, split the line and store the second part into `cleaned_line`
+				cleaned_line = current_line.split(":", 1)[1].strip()
+				print(f"\nOriginal : {current_line}\ncleaned : {cleaned_line}\n" )
+
+				cleaned_lines.append(cleaned_line)
+
+		with open(cleaned_file, "w+") as f:
+			for l in cleaned_lines:
+				print(f"writing :{l} ")
+				f.write( l + "\n")
+		print(f"Completed. Cleaned file : {cleaned_file}.")
+
+# clean_brackets('Friends_Transcript.txt', "foo.txt")
+
+clean_line_prefix("foo.txt", "cleaned.txt")
 print("----------------------------------------------")
 print("Done.")
