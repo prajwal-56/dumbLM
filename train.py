@@ -10,6 +10,7 @@ def char_tokenize(file):
     content = open(file, "r").read()
     vocab = sorted(set(content))
     print(f"Vocab length : {len(vocab)}")
+    print(f"Vocab : {vocab}")
     return vocab, content
 
 def translation_int():
@@ -23,7 +24,7 @@ def encode(text):
 def decode(nums):
     return ''.join([int_char.get(c, '?') for c in nums])
 
-vocab, text = char_tokenize("cleaned.txt")
+vocab, text = char_tokenize("supercleaned.txt")
 char_int, int_char = translation_int()
 
 data = torch.tensor(encode(text), dtype=torch.long)
@@ -35,6 +36,12 @@ val_data = data[n:]
 block_size = 64
 batch_size = 16
 
+# model hyperparams
+n_embd = 64      # how big each character's representation is
+n_head = 4       # number of attention heads
+n_layer = 4      # how many transformer blocks to stack
+dropout = 0.1
+
 def get_batch(split):
     d = train_data if split == 'train' else val_data
     ix = torch.randint(len(d) - block_size, (batch_size,))
@@ -42,14 +49,89 @@ def get_batch(split):
     y = torch.stack([d[i+1: i+1+block_size] for i in ix])
     return x, y
 
+class Head(nn.Module):
+    """ one head of self-attention """
+    def __init__(self, head_size):
+        super().__init__()
+        self.key   = nn.Linear(n_embd, head_size, bias=False)
+        self.query = nn.Linear(n_embd, head_size, bias=False)
+        self.value = nn.Linear(n_embd, head_size, bias=False)
+        # mask so each position can only look at past positions
+        self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        B, T, C = x.shape
+        k = self.key(x)
+        q = self.query(x)
+        # attention scores
+        wei = q @ k.transpose(-2, -1) * C**-0.5
+        wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf'))
+        wei = F.softmax(wei, dim=-1)
+        wei = self.dropout(wei)
+        v = self.value(x)
+        return wei @ v
+
+class MultiHeadAttention(nn.Module):
+    """ multiple heads of attention running in parallel """
+    def __init__(self, num_heads, head_size):
+        super().__init__()
+        self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+        self.proj  = nn.Linear(n_embd, n_embd)
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        out = torch.cat([h(x) for h in self.heads], dim=-1)
+        return self.dropout(self.proj(out))
+
+class FeedForward(nn.Module):
+    """ simple MLP after attention """
+    def __init__(self, n_embd):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(n_embd, 4 * n_embd),
+            nn.ReLU(),
+            nn.Linear(4 * n_embd, n_embd),
+            nn.Dropout(dropout),
+        )
+
+    def forward(self, x):
+        return self.net(x)
+
+class Block(nn.Module):
+    """ one transformer block: attention + feedforward """
+    def __init__(self, n_embd, n_head):
+        super().__init__()
+        head_size = n_embd // n_head
+        self.attn = MultiHeadAttention(n_head, head_size)
+        self.ff   = FeedForward(n_embd)
+        self.ln1  = nn.LayerNorm(n_embd)
+        self.ln2  = nn.LayerNorm(n_embd)
+
+    def forward(self, x):
+        x = x + self.attn(self.ln1(x))  # residual connection
+        x = x + self.ff(self.ln2(x))    # residual connection
+        return x
+
 class BigramModel(nn.Module):
     def __init__(self, vocab_size):
         super().__init__()
         self.vocab_size = vocab_size
-        self.embedding = nn.Embedding(vocab_size, vocab_size)
-    
+        self.embedding       = nn.Embedding(vocab_size, n_embd)
+        self.pos_embedding   = nn.Embedding(block_size, n_embd)  # learns position info
+        self.blocks          = nn.Sequential(*[Block(n_embd, n_head) for _ in range(n_layer)])
+        self.ln_f            = nn.LayerNorm(n_embd)
+        self.lm_head         = nn.Linear(n_embd, vocab_size)
+
     def forward(self, x, y=None):
-        logits = self.embedding(x)
+        B, T = x.shape
+        tok_emb = self.embedding(x)                                     # (B, T, n_embd)
+        pos_emb = self.pos_embedding(torch.arange(T))                   # (T, n_embd)
+        x = tok_emb + pos_emb                                           # (B, T, n_embd)
+        x = self.blocks(x)                                              # (B, T, n_embd)
+        x = self.ln_f(x)                                                # (B, T, n_embd)
+        logits = self.lm_head(x)                                        # (B, T, vocab_size)
+
         if y is None:
             return logits, None
         loss = F.cross_entropy(logits.view(-1, self.vocab_size), y.view(-1))
@@ -57,8 +139,8 @@ class BigramModel(nn.Module):
 
     def generate(self, idx, max_new_tokens):
         for _ in range(max_new_tokens):
-            logits, _ = self(idx)
-            # only look at the last character
+            idx_cond = idx[:, -block_size:]  # crop to block_size
+            logits, _ = self(idx_cond)
             logits = logits[:, -1, :]
             probs = F.softmax(logits, dim=-1)
             next_idx = torch.multinomial(probs, num_samples=1)
