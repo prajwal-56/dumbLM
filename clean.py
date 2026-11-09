@@ -23,8 +23,8 @@ def clean_brackets(dirty_file, cleaned_file):
 			line_count+=1
 		with open(cleaned_file, "w+") as f:
 			for l in cleaned_lines:
-				print(f"writing :{l} ")
-				f.write( l + "\n")
+				print(f"writing :{l.lower()} ")
+				f.write( l.lower() + "\n")
 		print(f"Completed. Cleaned file : {cleaned_file}.\n# of lines : {line_count}")
 			
 
@@ -48,8 +48,8 @@ def clean_line_prefix(dirty_file, cleaned_file):
 
 		with open(cleaned_file, "w+") as f:
 			for l in cleaned_lines:
-				print(f"writing :{l} ")
-				f.write( l + "\n")
+				print(f"writing :{l.lower()} ")
+				f.write( l.lower() + "\n")
 		print(f"Completed. Cleaned file : {cleaned_file}.")
 
 clean_brackets('Friends_Transcript.txt', "foo.txt")
