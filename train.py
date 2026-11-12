@@ -162,6 +162,10 @@ for step in range(5000):
         print(f"step {step} | loss {loss.item():.4f}")
 
 print("Done training.\n")
+model_file = "dumbLM_v1.pt"
+print("Saving model to {model_file}.\n")
+torch.save(model.state_dict(), "dumbLM.pt")
+print("Model saved. ✅\n")
 
 # chat loop
 while True:
