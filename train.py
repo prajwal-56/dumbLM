@@ -1,6 +1,7 @@
 import torch 
 import torch.nn as nn
 import torch.nn.functional as F
+import json
 
 vocab = None
 char_int = None
@@ -162,10 +163,16 @@ for step in range(5000):
         print(f"step {step} | loss {loss.item():.4f}")
 
 print("Done training.\n")
+
+# saving the model...
 model_file = "dumbLM_v1.pt"
 print("Saving model to {model_file}.\n")
 torch.save(model.state_dict(), "dumbLM.pt")
 print("Model saved. ✅\n")
+
+# saving vocab - so that the model can be used later
+with open("vocab.json", "w") as f:
+    json.dump(vocab, f)
 
 # chat loop
 while True:
