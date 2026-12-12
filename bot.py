@@ -37,7 +37,7 @@ async def dumbLM(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 if __name__ == "__main__":
-    app = ApplicationBuilder().token("9132283551:AAHCZuQp_ZTEwCvhfz2SDjPrp-kB3CPyG3A").build()
+    app = ApplicationBuilder().token(BOT_TOKEN).build()
     app.add_handler(CommandHandler("start" , start))
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, dumbLM))    
 
