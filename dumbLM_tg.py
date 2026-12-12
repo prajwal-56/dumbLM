@@ -1,158 +1,119 @@
-import torch 
-import torch.nn as nn
-import torch.nn.functional as F
+import os
 import json
+import numpy as np
 
-dumb_model_weights = "dumbLM.pt"     # pytorch file of the model - saved weights
+# ---------- paths (relative to this file, so it works from any folder) ----------
+BASE = os.path.dirname(os.path.abspath(__file__))
+WEIGHTS_FILE = os.path.join(BASE, "dumbLM.npz")
+VOCAB_FILE = os.path.join(BASE, "vocab.json")
 
-# hyperparameters (same as in train.py)
-n_embd = 64      # how big each character's representation is
-n_head = 4       # number of attention heads
-n_layer = 4      # how many transformer blocks to stack
-dropout = 0.1
-
+# ---------- hyperparameters (must match training) ----------
+n_embd = 64
+n_head = 4
+n_layer = 4
 block_size = 64
-batch_size = 16
 
-# loads vocab
-with open("vocab.json" , "r") as f:
+# ---------- load vocab + lookup tables ----------
+with open(VOCAB_FILE, "r") as f:
     vocab = json.load(f)
 
+char_int = {ch: i for i, ch in enumerate(vocab)}
+int_char = {i: ch for i, ch in enumerate(vocab)}
 
-#  Lookup tables (same as in train.py)
-# maps every character into a number
-char_int = {ch: i for i, ch in enumerate(vocab)}    # collection of characters -> int (mapped to integers)
-int_char = {i: ch for i, ch in enumerate(vocab)}    # collection of int -> characters (mapped to characters)
-
-
-# returns the encoded element of the character - returns the integer mapped to that character 
 def encode(text):
     return [char_int.get(c, 0) for c in text]
 
-# returns the decoded element of the integer 
 def decode(nums):
-    return ''.join([int_char.get(c, '?') for c in nums])    
+    return ''.join([int_char.get(c, '?') for c in nums])
+
+# ---------- load weights ----------
+# .npz is a bundle of named arrays; we read them all into a plain dict
+W = {k: v for k, v in np.load(WEIGHTS_FILE).items()}
 
 
-# classes (same as in tran.py)  
-class Head(nn.Module):
-    """ one head of self-attention """
-    def __init__(self, head_size):
-        super().__init__()
-        self.key   = nn.Linear(n_embd, head_size, bias=False)
-        self.query = nn.Linear(n_embd, head_size, bias=False)
-        self.value = nn.Linear(n_embd, head_size, bias=False)
-        # mask so each position can only look at past positions
-        self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
-        self.dropout = nn.Dropout(dropout)
+# ---------- building blocks (NumPy versions of the torch layers) ----------
+def layernorm(x, w, b, eps=1e-5):
+    mean = x.mean(-1, keepdims=True)
+    var = x.var(-1, keepdims=True)
+    return (x - mean) / np.sqrt(var + eps) * w + b
 
-    def forward(self, x):
-        B, T, C = x.shape
-        k = self.key(x)
-        q = self.query(x)
-        # attention scores
-        wei = q @ k.transpose(-2, -1) * C**-0.5
-        wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf'))
-        wei = F.softmax(wei, dim=-1)
-        wei = self.dropout(wei)
-        v = self.value(x)
-        return wei @ v
+def softmax(x):
+    x = x - x.max(-1, keepdims=True)    # subtract max so exp() doesn't overflow
+    e = np.exp(x)
+    return e / e.sum(-1, keepdims=True)
 
-class MultiHeadAttention(nn.Module):
-    """ multiple heads of attention running in parallel """
-    def __init__(self, num_heads, head_size):
-        super().__init__()
-        self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
-        self.proj  = nn.Linear(n_embd, n_embd)
-        self.dropout = nn.Dropout(dropout)
-
-    def forward(self, x):
-        out = torch.cat([h(x) for h in self.heads], dim=-1)
-        return self.dropout(self.proj(out))
-
-class FeedForward(nn.Module):
-    """ simple MLP after attention """
-    def __init__(self, n_embd):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(n_embd, 4 * n_embd),
-            nn.ReLU(),
-            nn.Linear(4 * n_embd, n_embd),
-            nn.Dropout(dropout),
-        )
-
-    def forward(self, x):
-        return self.net(x)
-
-class Block(nn.Module):
-    """ one transformer block: attention + feedforward """
-    def __init__(self, n_embd, n_head):
-        super().__init__()
-        head_size = n_embd // n_head
-        self.attn = MultiHeadAttention(n_head, head_size)
-        self.ff   = FeedForward(n_embd)
-        self.ln1  = nn.LayerNorm(n_embd)
-        self.ln2  = nn.LayerNorm(n_embd)
-
-    def forward(self, x):
-        x = x + self.attn(self.ln1(x))  # residual connection
-        x = x + self.ff(self.ln2(x))    # residual connection
-        return x
-
-class BigramModel(nn.Module):
-    def __init__(self, vocab_size):
-        super().__init__()
-        self.vocab_size = vocab_size
-        self.embedding       = nn.Embedding(vocab_size, n_embd)
-        self.pos_embedding   = nn.Embedding(block_size, n_embd)  # learns position info
-        self.blocks          = nn.Sequential(*[Block(n_embd, n_head) for _ in range(n_layer)])
-        self.ln_f            = nn.LayerNorm(n_embd)
-        self.lm_head         = nn.Linear(n_embd, vocab_size)
-
-    def forward(self, x, y=None):
-        B, T = x.shape
-        tok_emb = self.embedding(x)                                     # (B, T, n_embd)
-        pos_emb = self.pos_embedding(torch.arange(T))                   # (T, n_embd)
-        x = tok_emb + pos_emb                                           # (B, T, n_embd)
-        x = self.blocks(x)                                              # (B, T, n_embd)
-        x = self.ln_f(x)                                                # (B, T, n_embd)
-        logits = self.lm_head(x)                                        # (B, T, vocab_size)
-
-        if y is None:
-            return logits, None
-        loss = F.cross_entropy(logits.view(-1, self.vocab_size), y.view(-1))
-        return logits, loss
-
-    def generate(self, idx, max_new_tokens):
-        for _ in range(max_new_tokens):
-            idx_cond = idx[:, -block_size:]  # crop to block_size
-            logits, _ = self(idx_cond)
-            logits = logits[:, -1, :]
-            probs = F.softmax(logits, dim=-1)
-            next_idx = torch.multinomial(probs, num_samples=1)
-            idx = torch.cat((idx, next_idx), dim=1)
-        return idx
+def linear(x, w, b=None):
+    out = x @ w.T                        # torch stores Linear weights as (out, in)
+    return out if b is None else out + b
 
 
-# An empty model
-dumb_model = BigramModel(len(vocab))
+# ---------- the model's forward pass ----------
+def forward(idx):
+    """idx: 1D array of token numbers (length T). Returns logits (T, vocab_size)."""
+    T = len(idx)
 
-# loads the saved weights into dumb_model
-dumb_model.load_state_dict( torch.load( dumb_model_weights, map_location="cpu" , weights_only=True))
+    # token embedding + position embedding (both are plain table lookups)
+    x = W["embedding.weight"][idx] + W["pos_embedding.weight"][:T]
 
-dumb_model.eval()   # switch to prediction/evaluation mode
+    # "no peeking at the future" mask
+    mask = np.tril(np.ones((T, T), dtype=bool))
+
+    for l in range(n_layer):
+        p = f"blocks.{l}."
+
+        # --- attention part ---
+        h = layernorm(x, W[p + "ln1.weight"], W[p + "ln1.bias"])
+
+        head_outs = []
+        for i in range(n_head):
+            hp = f"{p}attn.heads.{i}."
+            k = linear(h, W[hp + "key.weight"])
+            q = linear(h, W[hp + "query.weight"])
+            v = linear(h, W[hp + "value.weight"])
+
+            # scaled by n_embd (64), exactly like the trained model did
+            wei = (q @ k.T) * (h.shape[-1] ** -0.5)
+            wei = np.where(mask, wei, -np.inf)
+            wei = softmax(wei)
+            head_outs.append(wei @ v)
+
+        a = np.concatenate(head_outs, axis=-1)
+        a = linear(a, W[p + "attn.proj.weight"], W[p + "attn.proj.bias"])
+        x = x + a                                        # residual connection
+
+        # --- feed-forward part ---
+        h = layernorm(x, W[p + "ln2.weight"], W[p + "ln2.bias"])
+        h = linear(h, W[p + "ff.net.0.weight"], W[p + "ff.net.0.bias"])
+        h = np.maximum(0, h)                             # ReLU
+        h = linear(h, W[p + "ff.net.2.weight"], W[p + "ff.net.2.bias"])
+        x = x + h                                        # residual connection
+
+    x = layernorm(x, W["ln_f.weight"], W["ln_f.bias"])
+    return linear(x, W["lm_head.weight"], W["lm_head.bias"])
+
+
+# ---------- generation ----------
+def generate(idx, max_new_tokens):
+    """idx: python list of token numbers. Returns the list with new tokens appended."""
+    idx = list(idx)
+    for _ in range(max_new_tokens):
+        cond = np.array(idx[-block_size:])               # crop to block_size
+        logits = forward(cond)[-1]                       # only the last position
+        probs = softmax(logits.astype(np.float64))
+        probs /= probs.sum()                             # make sure it sums to exactly 1
+        next_idx = np.random.choice(len(probs), p=probs) # random sample, like multinomial
+        idx.append(int(next_idx))
+    return idx
+
 
 print("------------------------------------")
-print(f"{dumb_model_weights} loaded sucessfully. Talk to it.")
+print(f"{os.path.basename(WEIGHTS_FILE)} loaded successfully. Talk to it.")
 print("------------------------------------\n")
 
 
-# for the bot : 
-def reply(prompt , max_new_token=100):
-    context = torch.tensor( [encode(text=prompt)], dtype=torch.long)
-
-    with torch.no_grad():    # skips gradient tracking
-        response = dumb_model.generate(context , max_new_tokens=100)[0].tolist()
-
-    decoded_response = decode(response)
-    return decoded_response[len(prompt):]
+# ---------- for the bot ----------
+def reply(prompt, max_new_token=100):
+    if not prompt:
+        return ""
+    out = generate(encode(prompt), max_new_token)
+    return decode(out)[len(prompt):]
