@@ -142,15 +142,18 @@ dumb_model.load_state_dict( torch.load( dumb_model_weights, map_location="cpu" ,
 
 dumb_model.eval()   # switch to prediction/evaluation mode
 
-print(f"{dumb_model_weights} loaded sucessdully. Talk to it.")
+print("------------------------------------")
+print(f"{dumb_model_weights} loaded sucessfully. Talk to it.")
+print("------------------------------------\n")
 
 
 # chat loop 
 while True:
-    user_text = input("user :")
+    user_text = input("user : ")
 
-    if user_text.lower == "exit" or user_text.lower == "quit":      # to exit
+    if user_text.lower() == "exit" or user_text.lower() == "quit":      # to exit
         print("Bye.")
+        break
 
     if not user_text:   # skips empty prompts
         continue 
@@ -160,4 +163,7 @@ while True:
     with torch.no_grad():    # skips gradient tracking
         response = dumb_model.generate(context , max_new_tokens=100)[0].tolist()
 
-    print(f"dumbLM : {decode(response)}\n")
+    decoded_response = decode(response)
+    final_response = decoded_response[len(user_text):]
+
+    print(f"dumbLM : {final_response}\n")
