@@ -7,6 +7,7 @@ vocab = None
 char_int = None
 int_char = None
 
+# Returns a collection of characters that the file contains - split the whole file into characters, sort it and save it as a set  
 def char_tokenize(file):
     content = open(file, "r").read()
     vocab = sorted(set(content))
@@ -14,14 +15,17 @@ def char_tokenize(file):
     print(f"Vocab : {vocab}")
     return vocab, content
 
+# maps every character into a number
 def translation_int():
-    char_int = {ch: i for i, ch in enumerate(vocab)}
-    int_char = {i: ch for i, ch in enumerate(vocab)}
+    char_int = {ch: i for i, ch in enumerate(vocab)}    # collection of characters -> int (mapped to integers)
+    int_char = {i: ch for i, ch in enumerate(vocab)}    # collection of int -> characters (mapped to characters)
     return char_int, int_char
 
+# returns the encoded element of the character - returns the integer mapped to that character 
 def encode(text):
     return [char_int.get(c, 0) for c in text]
 
+# returns the decoded element of the integer 
 def decode(nums):
     return ''.join([int_char.get(c, '?') for c in nums])
 
@@ -30,7 +34,7 @@ char_int, int_char = translation_int()
 
 data = torch.tensor(encode(text), dtype=torch.long)
 
-n = int(0.9 * len(data))
+n = int(0.9 * len(data))    # splits the whole data - 90% for training, 10% for validating
 train_data = data[:n]
 val_data = data[n:]
 
