@@ -48,10 +48,17 @@ A small language model trained on _Friends_ \\(TV show\\) transcripts\\.
 
 *To talk with me, just type smth and send\\!*
 
->Made by [P](https://github.io)"""
+>Made by [P](https://prajwal-56/github.io/)"""
 
 
     await update.message.reply_text(text=text, parse_mode=ParseMode.MARKDOWN_V2)
+
+async def github(update: Update, context: ContextTypes.DEFAULT_TYPE):
+
+    await update.message.reply_text("https://github.com/prajwal-56/dumbLM")
+
+async def dev(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await update.message.reply_text("tell the guy who built me how stupid this is : @prawmathean ")
 
 async def dumbLM(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
@@ -68,8 +75,9 @@ if __name__ == "__main__":
     app = ApplicationBuilder().token(BOT_TOKEN).build()
 
     app.add_handler(TypeHandler(Update, log), group=1)
-    
+
     app.add_handler(CommandHandler("start" , start))
+    app.add_handler(CommandHandler("github" , github))
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, dumbLM))    
 
 
