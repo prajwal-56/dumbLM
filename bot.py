@@ -1,16 +1,43 @@
 from telegram import Update
-from telegram.ext import ApplicationBuilder,CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import ApplicationBuilder,CommandHandler, ContextTypes, MessageHandler, filters, TypeHandler
 from telegram.constants import ParseMode
 from dotenv import load_dotenv
 from dumbLM_tg import reply
 import os
-
+import json
+import datetime
 # for BOT_TOKEN
 load_dotenv()
 BOT_TOKEN=os.getenv("BOT_TOKEN")
 
 if not BOT_TOKEN:
     print("BOT_TOKEN isn't configured on env. create an .env and paste your BOT_TOKEN there")
+
+
+# log 
+LOG_FILE = "bot_log.jsonl"
+
+async def log(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    # Only log updates that contain a message
+    if not update.message:
+        return
+
+    user = update.effective_user
+    chat = update.effective_chat
+
+    log_entry = {
+        "chat_id": chat.id,
+        "user_id": user.id if user else None,
+        "username": user.username if user else None,
+        "first_name": user.first_name if user else None,
+        "text": update.message.text or "[Non-text media]",
+    }
+
+    # Append as a single JSON line (ensure_ascii=False preserves emojis and non-English scripts)
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
+
+
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
@@ -36,8 +63,12 @@ async def dumbLM(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     print(f"        Prompt : {prompt}")
 
 
+
 if __name__ == "__main__":
     app = ApplicationBuilder().token(BOT_TOKEN).build()
+
+    app.add_handler(TypeHandler(Update, log), group=1)
+    
     app.add_handler(CommandHandler("start" , start))
     app.add_handler(MessageHandler(filters.ALL & ~filters.COMMAND, dumbLM))    
 
